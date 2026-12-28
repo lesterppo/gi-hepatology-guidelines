@@ -1,8 +1,8 @@
 # Gastroenterology & Hepatology Guidelines
 
-A standalone, server-free page listing guidelines from 24 gastroenterology
+A standalone, server-free page listing guidelines from 25 gastroenterology
 and hepatology societies (ACG, AGA, BSG, EASL, AASLD, ASGE, ESGE, ECCO,
-APASL, WGO and others).
+APASL, WGO, EUREOS and others).
 
 **Live page:** https://lesterppo.github.io/gi-hepatology-guidelines/
 
@@ -15,13 +15,20 @@ APASL, WGO and others).
   the browser, and then runs topic search, time window, society/type
   filters and sorting locally with zero refetching.
 - If live fetching is blocked (offline, in-app browser, API down), it
-  falls back to an embedded snapshot dated 21 Dec 2026: 1,722 documents
-  (924 Europe PMC-indexed + 798 society-site-only, 452 society listings
-  matched to indexed records as official links).
+  falls back to an embedded snapshot: 1,950 documents (1,242 Europe
+  PMC-indexed, refreshed 28 Dec 2026, + 708 society-site-only from the
+  21 Dec 2026 society-listing capture, 544 society listings matched to
+  indexed records as official links).
+- Society queries also search society name/acronym in abstract and
+  affiliations (guidance term in title), so joint guidelines that name
+  their societies only in the abstract — e.g. the 2026 European
+  eosinophilic oesophagitis guidelines (EUREOS/EAACI/ESPGHAN/ESP) —
+  are captured, with explicit-attribution precision filters keeping
+  secondary literature about guidelines out.
 - Topic search understands concepts, not loose words: "hepatitis B"
   (or HBV) does not match autoimmune or acute viral hepatitis;
   abbreviations expand both ways (UC, HCC, IBD, MASLD/NAFLD, GERD,
-  C. difficile…); title matches rank above incidental abstract mentions,
+  C. difficile, EoE…); title matches rank above incidental abstract mentions,
   and non-guideline documents (news, strategy, policy…) rank below
   guidelines. Cards badge legitimate full-text routes where known:
   PMC full text, society-hosted PDF, society listing, DOI.
