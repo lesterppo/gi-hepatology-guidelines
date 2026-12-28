@@ -1,2 +1,39 @@
-# gi-hepatology-guidelines
-Standalone server-free GI/hepatology guidelines page: 24 societies, live Europe PMC fetch, snapshot fallback
+# Gastroenterology & Hepatology Guidelines
+
+A standalone, server-free page listing guidelines from 24 gastroenterology
+and hepatology societies (ACG, AGA, BSG, EASL, AASLD, ASGE, ESGE, ECCO,
+APASL, WGO and others).
+
+**Live page:** https://lesterppo.github.io/gi-hepatology-guidelines/
+
+## How it works
+
+- One self-contained `index.html` — no backend, no build step, no accounts.
+- On open it fetches the all-years guideline set once from Europe PMC
+  (plus NASPGHAN and INASL directly from their own society sites, the two
+  societies whose APIs allow browser fetch), caches the last live data in
+  the browser, and then runs topic search, time window, society/type
+  filters and sorting locally with zero refetching.
+- If live fetching is blocked (offline, in-app browser, API down), it
+  falls back to an embedded snapshot dated 21 Dec 2026: 1,722 documents
+  (924 Europe PMC-indexed + 798 society-site-only, 452 society listings
+  matched to indexed records as official links).
+- Topic search understands concepts, not loose words: "hepatitis B"
+  (or HBV) does not match autoimmune or acute viral hepatitis;
+  abbreviations expand both ways (UC, HCC, IBD, MASLD/NAFLD, GERD,
+  C. difficile…); title matches rank above incidental abstract mentions,
+  and non-guideline documents (news, strategy, policy…) rank below
+  guidelines. Cards badge legitimate full-text routes where known:
+  PMC full text, society-hosted PDF, society listing, DOI.
+- Exports: copy citations, CSV and BibTeX of the full filtered set.
+
+## Data sources
+
+Europe PMC (PubMed + PMC), and the societies' own guideline listings.
+Full texts are linked, never copied; paywalls and publisher access
+controls are respected — no CAPTCHA solving, no credentials.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE). Guideline metadata and abstracts remain
+the property of their respective societies and publishers.
