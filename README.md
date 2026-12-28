@@ -42,6 +42,9 @@ APASL, WGO, EUREOS and others).
   can be shared as a link (Export → Copy link to this view).
 - Exports: copy citations, CSV, BibTeX and RIS (EndNote/Zotero) of the
   full filtered set.
+- Returning visitors get a "new since your last visit" banner with a
+  Show-new filter (device-local only, seeded silently on first visit);
+  cached data older than 14 days is labelled stale.
 
 ## Data sources
 
@@ -53,3 +56,12 @@ controls are respected — no CAPTCHA solving, no credentials.
 
 MIT — see [LICENSE](LICENSE). Guideline metadata and abstracts remain
 the property of their respective societies and publishers.
+
+## Credits
+
+Improvements in Dec 2026 were developed in collaboration with Gemini
+Task mode, which audited the page as end user and engineer, then read
+the code, implemented its own changes in its VM (new-since-last-visit,
+merge/search memoisation, cache hardening, ranking and accessibility
+fixes) and returned a patch that was reviewed line by line and
+deep-tested before publication.

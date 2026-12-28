@@ -217,6 +217,7 @@
   .badge.src{color:var(--accent);background:var(--accent-soft);font-weight:700}
   .badge.src.site-live{color:var(--ok);background:transparent;border:1px solid var(--ok)}
   .badge.new{background:var(--new-bg);color:var(--new-ink);letter-spacing:.06em}
+  .badge.since{background:var(--accent);color:var(--accent-ink);letter-spacing:.04em}
   .badge.oa{color:var(--muted);border:1px solid var(--line);font-weight:600}
   .card-date{flex:none;text-align:right;font-family:var(--mono);font-size:12.5px;color:var(--ink-2);line-height:1.35;padding-top:2px}
   .card-date small{display:block;color:var(--muted);font-size:11px}
@@ -282,8 +283,11 @@
     details.panel{padding:4px 14px 8px}
     li.card{padding:13px 14px 11px;scroll-margin-top:160px}
     .control-row{flex-wrap:wrap;gap:6px}
-    .control-row select{flex:1 1 auto;min-width:0;font-size:13px;padding:8px 6px}
-    .control-row .btn{padding:8px 9px;font-size:13px;white-space:nowrap}
+    .control-row select{flex:1 1 calc(50% - 3px);min-width:0;font-size:13.5px;padding:8px 6px;min-height:44px}
+    .control-row .btn{padding:8px 10px;font-size:13px;white-space:nowrap;min-height:44px}
+    .actions a,.actions button,.chip,.type-pills button,.segmented button{min-height:44px}
+    .clear-btn{width:40px;height:40px;min-height:40px}
+    .active-filters .af-x{min-height:32px;min-width:32px}
     .card-date{font-size:12px}
     h3.title{font-size:18px}
   }
@@ -810,6 +814,7 @@ var SECONDARY = [
   /according to the [^.]{0,100}consensus/, /defined by the [^.]{0,100}consensus/,
   /in the light of the new [^.]{0,100}consensus/, /cohort analy[sz]ed according/,
   /prospective multicenter evaluation of[^.]{0,140}under[^.]{0,80}guidelines/,
+  /^prospective multicenter evaluation of\b[^.]{0,120}\b(guideline|guidance|surveillance)\b/,
   /acceptable and feasible tool[^.]{0,100}guideline/
 ];
 var DROP_PUBTYPES = ["published erratum","letter","comment","editorial","retraction of publication","case reports","news","biography","congress","abstract"];
@@ -1128,10 +1133,18 @@ function societyItem(d, live){
    link instead. Additions are then deduplicated against each other, so a
    multi-society task force document listed by ACG, ASGE and AGA appears
    once with all three tags. */
+var _tokCache = {};
+function cachedCoreTokens(title){
+  var k = String(title||"");
+  if(_tokCache[k]) return _tokCache[k];
+  var t = coreTokens(k);
+  _tokCache[k] = t;
+  return t;
+}
 function mergeSocietyLayer(pmc, rawSociety){
   var bySociety = {}, pmcByDoi = {}, pmcByPmid = {}, pmcByPmcid = {};
   pmc.forEach(function(it){
-    it._toks = coreTokens(it.title);
+    it._toks = cachedCoreTokens(it.title);
     it.officialLinks = it.officialLinks||[];
     it.societies.forEach(function(c){ (bySociety[c]=bySociety[c]||[]).push(it); });
     if(it.doi) pmcByDoi[it.doi.toLowerCase()] = it;
@@ -1140,7 +1153,7 @@ function mergeSocietyLayer(pmc, rawSociety){
   });
   var matched = 0, additions = [];
   rawSociety.forEach(function(d){
-    var it = societyItem(d, d.live), toks = coreTokens(it.title), best = null, bestScore = 0;
+    var it = societyItem(d, d.live), toks = cachedCoreTokens(it.title), best = null, bestScore = 0;
     if(it.doi && pmcByDoi[it.doi.toLowerCase()]){ best = pmcByDoi[it.doi.toLowerCase()]; bestScore = 3; }
     else if(it.pmid && pmcByPmid[String(it.pmid)]){ best = pmcByPmid[String(it.pmid)]; bestScore = 3; }
     else if(it.pmcid && pmcByPmcid[it.pmcid]){ best = pmcByPmcid[it.pmcid]; bestScore = 3; }
@@ -1343,12 +1356,12 @@ var TYPE_GROUPS=[
 function typeGroupOf(id){ return TYPE_GROUPS.filter(function(g){return g.id===id;})[0]||TYPE_GROUPS[0]; }
 
 var state={
-  years:"all", topic:"", sort:"new", source:"all", type:"all", shown:BATCH, savedOnly:false, freeOnly:false,
+  years:"all", topic:"", sort:"new", source:"all", type:"all", shown:BATCH, savedOnly:false, freeOnly:false, seenNewOnly:false,
   selected:{},            // code -> bool
   indexed:{},             // code -> {kind:'snapshot'|'cache'|'live', items:[]|null, fetchedAt:ISO|null}
   fetchStatus:{},         // code -> {status:'idle'|'loading'|'live'|'failed'|'skipped', error:''}
   socLive:{},             // NASPGHAN/INASL -> {status, items, kind:'live'|'cache'|null, at, error}
-  dataset:[], _stats:{pmc:0,society:0,matched:0},
+  dataset:[], _byId:{}, _stats:{pmc:0,society:0,matched:0},
   mode:"snapshot",        // 'snapshot' | 'cache' | 'partial' | 'live'
   checking:false, runId:0, progress:{done:0,total:SOCIETIES.length},
   fetchedAt:null, referenceDate:SNAPSHOT_DATE, cacheInfo:null, lastRun:null,
@@ -1380,6 +1393,46 @@ function toggleBookmark(it){
   return !!bookmarks[k];
 }
 
+/* ---------------- new since last visit (device-local) --------------- */
+var SEEN_KEY="gi-hepatology-seen-v1", seenBaseline=null, seenLastAt=null, newSinceKeys={}, seenFirstVisit=false;
+function loadSeen(){
+  try{
+    var raw=window.localStorage.getItem(SEEN_KEY);
+    if(!raw){ seenFirstVisit=true; return; }
+    var parsed=JSON.parse(raw);
+    if(parsed && Array.isArray(parsed.keys)){
+      seenBaseline={};
+      parsed.keys.forEach(function(k){ seenBaseline[k]=1; });
+      seenLastAt=parsed.at||null;
+      seenFirstVisit=false;
+    } else {
+      seenFirstVisit=true;
+    }
+  }catch(e){ seenFirstVisit=true; }
+}
+function persistSeen(items){
+  var keys={};
+  items.forEach(function(it){ keys[stableKey(it)]=1; });
+  seenBaseline=keys;
+  seenLastAt=new Date().toISOString();
+  newSinceKeys={};
+  state.seenNewOnly=false;
+  try{ window.localStorage.setItem(SEEN_KEY, JSON.stringify({v:1, at:seenLastAt, keys:Object.keys(keys)})); }catch(e){}
+}
+function computeNewSince(items){
+  newSinceKeys={};
+  if(!seenBaseline || seenFirstVisit) return 0;
+  var n=0;
+  items.forEach(function(it){
+    var k=stableKey(it);
+    if(!seenBaseline[k]){ newSinceKeys[k]=1; n++; }
+  });
+  return n;
+}
+function isNewSinceVisit(it){ return !!(seenBaseline && !seenFirstVisit && newSinceKeys[stableKey(it)]); }
+function newSinceCount(){ return Object.keys(newSinceKeys).length; }
+loadSeen();
+
 /* ---------------- dataset: one merged, all-years set ---------------- */
 function cloneItems(items){
   return items.map(function(it){ return Object.assign({},it,{societies:it.societies.slice()}); });
@@ -1407,6 +1460,16 @@ function societyRaw(){
   });
   return out;
 }
+var _canonCache={}, _socNameMap={};
+SOCIETIES.forEach(function(s){ _socNameMap[s.code]=s.name; });
+function fastHash(s){
+  var h=2166136261;
+  for(var i=0;i<s.length;i++){
+    h^=s.charCodeAt(i);
+    h=Math.imul?Math.imul(h,16777619):(h*16777619)|0;
+  }
+  return (h>>>0).toString(36);
+}
 function rebuildDataset(){
   /* Indexed records per society from wherever they last came from —
      live, this browser's cache, or the built-in snapshot (trimmed to
@@ -1419,8 +1482,9 @@ function rebuildDataset(){
     else pending.push(s.code);
   });
   if(pending.length){
+    var pendingSet={}; pending.forEach(function(c){ pendingSet[c]=1; });
     SNAPSHOT.forEach(function(it){
-      var keep=it.societies.filter(function(c){ return pending.indexOf(c)>=0; });
+      var keep=it.societies.filter(function(c){ return pendingSet[c]; });
       if(keep.length) raw.push(Object.assign({},it,{societies:keep}));
     });
   }
@@ -1431,14 +1495,29 @@ function rebuildDataset(){
      file shouldn't shrink as it ages. */
   var stamps=SOCIETIES.map(function(s){ return state.indexed[s.code].fetchedAt; }).filter(Boolean).sort();
   state.referenceDate=stamps.length ? stamps[stamps.length-1].slice(0,10) : SNAPSHOT_DATE;
+  var byId={};
   state.dataset.forEach(function(it,i){
-    it._id="g-"+i+"-"+(it.pmid||titleKey(it.title).replace(/\s+/g,"-").slice(0,50));
-    var hay=normText(it.title+"\n"+(it.abstract||"")+"\n"+it.authors.join(", ")+"\n"+(it.journal||"")+"\n"+
-      it.societies.join(" ")+" "+it.societies.map(function(c){ var s=socOf(c); return s?s.name:""; }).join(" ")+
-      "\n"+(it.type||"")+" "+(it.note||""));
-    it._hayCanon=canonSearch(hay); delete it._hay;
-    it._titleCanon=canonSearch(it.title);
+    var id="g-"+i+"-"+(it.pmid||titleKey(it.title).replace(/\s+/g,"-").slice(0,50));
+    it._id=id;
+    byId[id]=it;
+    var sig=it.title+"\n"+(it.abstract||"")+"\n"+it.authors.join(", ")+"\n"+(it.journal||"")+"\n"+
+      it.societies.join(",")+"\n"+(it.type||"")+"\n"+(it.note||"");
+    var ck=stableKey(it)+"|"+sig.length+"|"+fastHash(sig);
+    var hit=_canonCache[ck];
+    if(hit){
+      it._hayCanon=hit.h; it._titleCanon=hit.t;
+    } else {
+      var hay=normText(it.title+"\n"+(it.abstract||"")+"\n"+it.authors.join(", ")+"\n"+(it.journal||"")+"\n"+
+        it.societies.join(" ")+" "+it.societies.map(function(c){ return _socNameMap[c]||""; }).join(" ")+
+        "\n"+(it.type||"")+" "+(it.note||""));
+      var hc=canonSearch(hay), tc=canonSearch(it.title);
+      _canonCache[ck]={h:hc, t:tc};
+      it._hayCanon=hc; it._titleCanon=tc;
+    }
+    delete it._hay;
   });
+  state._byId=byId;
+  if(seenBaseline) computeNewSince(state.dataset);
 }
 function allItems(){ return state.dataset; }
 function itemId(it){ return it._id; }
@@ -1562,6 +1641,7 @@ function topicScore(it, topic){
   var kind=canonSearch((it.type||"")+" "+it.title);
   if(NON_GUIDELINE_RE.test(kind)) score-=25;
   if(/^(guideline|guidance|consensus|clinical practice update|best practice advice)$/i.test(it.type||"")) score+=3;
+  if(/^(pipeline|in progress)$/i.test(it.type||"")) score-=8;
   var yr=parseInt(it.year,10), refYr=parseInt((state.referenceDate||SNAPSHOT_DATE).slice(0,4),10);
   if(yr && refYr){ var age=refYr-yr; score += age<=2 ? 6 : age<=5 ? 3 : age>10 ? -3 : 0; }
   else if(it.societyOnly) score-=2;
@@ -1586,12 +1666,13 @@ function hasFreeFullText(it){
 function filtered(opts){
   opts=opts||{};
   var tg=typeGroupOf(state.type);
-  var q=state.topic ? compileTopic(state.topic) : null;
+  var q=opts.compiledTopic!==undefined ? opts.compiledTopic : (state.topic ? compileTopic(state.topic) : null);
   return state.dataset.filter(function(it){
     if(!inWindow(it)) return false;
     if(q && !matchesTopic(it,q)) return false;
     if(state.savedOnly && !isBookmarked(it)) return false;
     if(state.freeOnly && !hasFreeFullText(it)) return false;
+    if(state.seenNewOnly && !isNewSinceVisit(it)) return false;
     if(state.source==="indexed" && it.societyOnly) return false;
     if(state.source==="site" && !it.societyOnly) return false;
     if(tg.types && tg.types.indexOf(it.type)<0) return false;
@@ -1599,10 +1680,11 @@ function filtered(opts){
     return true;
   });
 }
-function visibleItems(){
-  var items=sortItems(filtered(), state.sort);
-  if(!state.topic) return items;
-  var q=compileTopic(state.topic), scores={};
+function visibleItems(compiledTopic){
+  var q=compiledTopic!==undefined ? compiledTopic : (state.topic ? compileTopic(state.topic) : null);
+  var items=sortItems(filtered({compiledTopic:q}), state.sort);
+  if(!q) return items;
+  var scores={};
   items.forEach(function(it){ scores[it._id]=topicScore(it,q); });
   return items.slice().sort(function(a,b){ return scores[b._id]-scores[a._id]; });
 }
@@ -1635,7 +1717,12 @@ function societyLiveText(){
 }
 
 /* ---------------- cache: last live data, if storage allows it -------- */
-var CACHE_KEY="gi-hepatology-guidelines-cache-v2";
+var CACHE_KEY="gi-hepatology-guidelines-cache-v2", CACHE_STALE_DAYS=14;
+function isCacheStale(){
+  if(!state.cacheInfo || !state.cacheInfo.savedAt) return false;
+  var age=(Date.now()-new Date(state.cacheInfo.savedAt).getTime())/86400000;
+  return isFinite(age) && age>CACHE_STALE_DAYS;
+}
 function storageGet(){
   try{ var v=window.localStorage.getItem(CACHE_KEY); return v?JSON.parse(v):null; }
   catch(e){ return null; }
@@ -1650,10 +1737,22 @@ function loadCache(){
   var used=0;
   Object.keys(c.indexed||{}).forEach(function(code){
     var entry=c.indexed[code];
-    if(state.indexed[code] && entry && Array.isArray(entry.items) &&
-       entry.items.every(function(it){ return it && it.title && Array.isArray(it.societies); })){
-      state.indexed[code]={kind:"cache",items:entry.items,fetchedAt:entry.fetchedAt||c.savedAt};
-      used++;
+    if(state.indexed[code] && entry && Array.isArray(entry.items)){
+      var clean=entry.items.filter(function(it){
+        return it && typeof it.title==="string" && it.title.trim() && Array.isArray(it.societies);
+      }).map(function(it){
+        var socs=it.societies.filter(function(sc){ return SOC_ORDER[sc]!==undefined; });
+        if(!socs.length) socs=[code];
+        return Object.assign({}, it, {
+          societies:socs,
+          authors:Array.isArray(it.authors)?it.authors:[],
+          cited:typeof it.cited==="number"?it.cited:0
+        });
+      });
+      if(clean.length===entry.items.length){
+        state.indexed[code]={kind:"cache",items:clean,fetchedAt:entry.fetchedAt||c.savedAt};
+        used++;
+      }
     }
   });
   Object.keys(c.sites||{}).forEach(function(code){
@@ -1781,7 +1880,7 @@ function refreshLive(){
   render();
 
   var sites=loadSocietySites();
-  var queue=SOCIETIES.slice(), successes={}, failures={}, lastMerge=0;
+  var queue=SOCIETIES.slice(), successes={}, failures={}, lastMerge=0, lastMergeCost=0;
   function worker(){
     return (function loop(){
       /* Circuit breaker: six failures with nothing answering means
@@ -1800,8 +1899,12 @@ function refreshLive(){
            saved slice, labelled by the Updating pill. */
         state.indexed[soc.code]={kind:"live",items:result.items,
                                  fetchedAt:new Date().toISOString()};
-        var nowMs=Date.now();
-        if(nowMs-lastMerge>600){ lastMerge=nowMs; rebuildDataset(); render(); }
+        var nowMs=Date.now(), gap=Math.max(800, lastMergeCost*2);
+        if(nowMs-lastMerge>gap){
+          var t0=Date.now();
+          lastMerge=nowMs; rebuildDataset(); render();
+          lastMergeCost=Date.now()-t0;
+        }
       }).catch(function(err){
         failures[soc.code]=(err&&err.name==="AbortError") ? "timed out"
                          : (err&&err.status) ? "Europe PMC returned "+err.status
@@ -1837,6 +1940,7 @@ function refreshLive(){
       : SOCIETIES.some(function(s){ return state.indexed[s.code].kind==="cache"; }) ? "cache"
       : "snapshot";
     rebuildDataset();
+    if(seenFirstVisit) persistSeen(state.dataset);
     if(Object.keys(successes).length || siteLiveCodes().length) saveCache();
     render();
   });
@@ -1895,7 +1999,19 @@ function renderNotice(){
   var siteFailed=Object.keys(SOCIETY_LIVE_SOURCES).filter(function(c){ return state.socLive[c].status==="error"; });
   var retry='<button type="button" class="btn" id="retryBtn">Try live again</button>';
   var html="", warn=false;
-  if(state.checking || !state.lastRun){ box.className="notice"; box.innerHTML=""; return; }
+  var sinceN=newSinceCount();
+  if(!state.lastRun){
+    if(sinceN>0 && !state.checking){
+      var sDate=seenLastAt ? fmtStamp(new Date(seenLastAt)) : "your last visit";
+      box.className="notice show";
+      box.innerHTML='<span class="ntext"><b>'+num(sinceN)+' new '+(sinceN===1?"guideline":"guidelines")+'</b> since '+esc(sDate)+'.</span>'+
+        '<button type="button" class="btn" id="showNewBtn">'+(state.seenNewOnly?"Show all":"Show new")+'</button>'+
+        '<button type="button" class="btn" id="markSeenBtn">Mark seen</button>';
+      return;
+    }
+    box.className="notice"; box.innerHTML=""; return;
+  }
+  if(state.checking){ box.className="notice"; box.innerHTML=""; return; }
   if(state.mode==="partial"){
     warn=true;
     html="<b>"+state.failedCodes.length+" "+(state.failedCodes.length===1?"society":"societies")+
@@ -1920,11 +2036,20 @@ function renderNotice(){
       (siteFailed.length===1?"its listing stays":"their listings stay")+" on saved data.";
     retry="";
   }
+  if(state.mode==="cache" && isCacheStale())
+    html+=(html?" ":"")+"This cached copy is more than "+CACHE_STALE_DAYS+" days old — try refreshing when online.";
   if(state.cappedCodes.length)
     html+=(html?" ":"")+"<b>"+esc(state.cappedCodes.join(", "))+"</b> hit the "+RECORD_CAP+"-record safety cap, so its oldest matches may be missing.";
+  var extraBtns="";
+  if(sinceN>0){
+    var sDate2=seenLastAt ? fmtStamp(new Date(seenLastAt)) : "your last visit";
+    html+=(html?" ":"")+"<b>"+num(sinceN)+" new</b> since "+esc(sDate2)+".";
+    extraBtns='<button type="button" class="btn" id="showNewBtn">'+(state.seenNewOnly?"Show all":"Show new")+'</button>'+
+              '<button type="button" class="btn" id="markSeenBtn">Mark seen</button>';
+  }
   if(!html){ box.className="notice"; box.innerHTML=""; return; }
   box.className="notice show"+(warn?" warn":"");
-  box.innerHTML='<span class="ntext">'+html+"</span>"+retry;
+  box.innerHTML='<span class="ntext">'+html+"</span>"+extraBtns+retry;
 }
 
 /* ---------------- toolbar and filters ---------------- */
@@ -1938,6 +2063,7 @@ function activeFilterParts(){
   if(state.sort!=="new") parts.push({key:"sort", label:sortLabel()});
   if(state.savedOnly) parts.push({key:"saved", label:"Saved only"});
   if(state.freeOnly) parts.push({key:"free", label:"Free full text"});
+  if(state.seenNewOnly) parts.push({key:"new", label:"New since last visit"});
   return parts;
 }
 function renderToolbar(){
@@ -1964,7 +2090,7 @@ function chipStatus(code){
   if(kind==="cache") return {cls:"cache", note:"From this browser's cache of Europe PMC."};
   return {cls:"", note:"Snapshot of "+SNAPSHOT_LABEL+"."};
 }
-function renderFilters(){
+function renderFilters(compiled){
   Array.prototype.forEach.call($("sourceSeg").querySelectorAll("button"),function(b){
     b.setAttribute("aria-pressed", b.getAttribute("data-source")===state.source ? "true":"false");
   });
@@ -1974,7 +2100,7 @@ function renderFilters(){
   $("socSelectedNote").textContent="— "+selectedCount()+" of "+SOCIETIES.length+" shown";
 
   var panel=$("filterPanel"), scroll=panel.scrollTop;
-  var base=filtered({ignoreSocieties:true}), c=countsOf(base);
+  var base=filtered({ignoreSocieties:true, compiledTopic:compiled}), c=countsOf(base);
   var groupNames=[];
   SOCIETIES.forEach(function(s){ if(groupNames.indexOf(s.group)<0) groupNames.push(s.group); });
   function chipHtml(s){
@@ -2006,8 +2132,8 @@ function renderFilters(){
 }
 
 /* ---------------- latest, cards, list ---------------- */
-function renderLatest(){
-  var base=filtered({ignoreSocieties:true});
+function renderLatest(compiled){
+  var base=filtered({ignoreSocieties:true, compiledTopic:compiled});
   $("latestSub").textContent=state.topic||state.years!=="all"
     ? "within your current search and window — tap one to jump to it"
     : SOCIETIES.length+" societies — tap one to jump to its full entry";
@@ -2044,6 +2170,7 @@ function cardHtml(it){
       return '<span class="badge soc" style="--c:'+s.color+'" title="'+esc(s.name)+'"><i></i>'+code+"</span>";
     }).join("")+
     '<span class="badge type">'+esc(it.type)+"</span>"+sourceBadge+
+    (isNewSinceVisit(it)?'<span class="badge since" title="Added since your last visit on this device">NEW SINCE VISIT</span>':"")+
     (isNew(it.date,ref)?'<span class="badge new" title="First published within 90 days of the data">NEW</span>':"")+
     (it.openAccess?'<span class="badge oa" title="Open access in Europe PMC">Open access</span>':"")+
     (it.pmcid?'<span class="badge oa" title="Free full text in PubMed Central">PMC full text</span>':"")+
@@ -2067,7 +2194,7 @@ function cardHtml(it){
 
   var actions=[];
   if(it.abstract)
-    actions.push('<button type="button" data-abs="'+esc(itemId(it))+'" aria-expanded="false">Abstract</button>');
+    actions.push('<button type="button" data-abs="'+esc(itemId(it))+'" aria-controls="abs-'+esc(itemId(it))+'" aria-expanded="false">Abstract</button>');
   if(soc && offUrl)
     actions.push('<a href="'+esc(offUrl)+'" target="_blank" rel="noopener">'+(/\.pdf($|[?#])/i.test(offUrl)?"Society PDF":"Society listing")+' <span class="ext">↗</span></a>');
   if(dUrl) actions.push('<a href="'+esc(dUrl)+'" target="_blank" rel="noopener">DOI <span class="ext">↗</span></a>');
@@ -2087,7 +2214,7 @@ function cardHtml(it){
   return '<li class="card" id="'+esc(itemId(it))+'">'+
     '<div class="card-top"><div class="badges">'+badges+'</div>'+
     '<div class="card-date" aria-label="'+esc(soc?(it.year?"Listed by the society as "+it.year:"The society listing gives no year"):"First published "+d.long)+'">'+dateHtml+"</div></div>"+
-    '<h3 class="title"><a href="'+esc(primary)+'" target="_blank" rel="noopener">'+esc(it.title)+"</a></h3>"+
+    '<h3 class="title">'+(primary!=="#"?'<a href="'+esc(primary)+'" target="_blank" rel="noopener">'+esc(it.title)+"</a>":esc(it.title))+"</h3>"+
     (authors?'<p class="authors">'+esc(authors)+"</p>":"")+
     (journalBits.length?'<p class="journal">'+journalBits.join(" · ")+"</p>":"")+
     (it.note?'<p class="note">'+esc(it.note)+"</p>":"")+
@@ -2154,19 +2281,20 @@ function renderDirectory(){
       SOCIETIES.filter(function(s){ return s.group===g; }).map(function(s){
         var o=OFFICIAL[s.code]||[s.name,"",""];
         return '<div class="dir-item" style="--c:'+s.color+'"><span class="code"><i></i>'+s.code+"</span>"+
-          '<span class="what"><a href="'+esc(safeUrl(o[1])||'#')+'" target="_blank" rel="noopener">'+esc(o[0])+" ↗</a>"+
+          '<span class="what">'+(safeUrl(o[1])?'<a href="'+esc(safeUrl(o[1]))+'" target="_blank" rel="noopener">'+esc(o[0])+" ↗</a>":esc(o[0]))+
           '<span class="how">'+esc(o[2])+"</span></span></div>";
       }).join("")+"</div></div>";
   }).join("");
 }
 function render(){
   writeHashState();
+  var compiled=state.topic ? compileTopic(state.topic) : null;
   renderHeader();
   renderToolbar();
-  renderFilters();
+  renderFilters(compiled);
   renderNotice();
-  renderLatest();
-  renderList(visibleItems());
+  renderLatest(compiled);
+  renderList(visibleItems(compiled));
 }
 
 /* ---------------- exports: always the full filtered set -------------- */
@@ -2245,10 +2373,11 @@ $("bibBtn").addEventListener("click",function(){
 });
 
 $("risBtn").addEventListener("click",function(){
+  var risClean=function(v){ return String(v||"").replace(/[\r\n]+/g," ").trim(); };
   var out=visibleItems().map(function(it){
-    var lines=["TY  - "+(it.societyOnly?"GEN":"JOUR"),"TI  - "+it.title];
-    it.authors.forEach(function(a){ lines.push("AU  - "+a); });
-    if(it.journal) lines.push("JO  - "+it.journal);
+    var lines=["TY  - "+(it.societyOnly?"GEN":"JOUR"),"TI  - "+risClean(it.title)];
+    it.authors.forEach(function(a){ lines.push("AU  - "+risClean(a)); });
+    if(it.journal) lines.push("JO  - "+risClean(it.journal));
     if(it.year) lines.push("PY  - "+it.year);
     if(it.volume) lines.push("VL  - "+it.volume);
     if(it.issue) lines.push("IS  - "+it.issue);
@@ -2296,7 +2425,11 @@ function readHashState(){
   if(!raw) return;
   var p={};
   raw.split("&").forEach(function(kv){
-    var i=kv.indexOf("="); if(i>0) p[kv.slice(0,i)]=decodeURIComponent(kv.slice(i+1).replace(/\+/g," "));
+    var i=kv.indexOf("=");
+    if(i>0){
+      try{ p[kv.slice(0,i)]=decodeURIComponent(kv.slice(i+1).replace(/\+/g," ")); }
+      catch(e){ p[kv.slice(0,i)]=kv.slice(i+1).replace(/\+/g," "); }
+    }
   });
   if(p.q){ state.topic=p.q.slice(0,90); $("topic").value=state.topic; }
   if(["1","2","5","10"].indexOf(p.w)>=0){ state.years=p.w; $("windowSel").value=p.w; }
@@ -2319,7 +2452,7 @@ function clearAll(){
   state.topic=""; $("topic").value="";
   state.years="all"; $("windowSel").value="all";
   state.sort="new"; $("sortSel").value="new";
-  state.source="all"; state.type="all"; state.savedOnly=false; state.freeOnly=false;
+  state.source="all"; state.type="all"; state.savedOnly=false; state.freeOnly=false; state.seenNewOnly=false;
   SOCIETIES.forEach(function(s){ state.selected[s.code]=true; });
   resetShown(); render();
 }
@@ -2362,9 +2495,14 @@ $("activeFilters").addEventListener("click",function(e){
   else if(k==="sort"){ state.sort="new"; $("sortSel").value="new"; }
   else if(k==="saved"){ state.savedOnly=false; }
   else if(k==="free"){ state.freeOnly=false; }
+  else if(k==="new"){ state.seenNewOnly=false; }
   resetShown(); render();
 });
-$("notice").addEventListener("click",function(e){ if(e.target.id==="retryBtn") refreshLive(); });
+$("notice").addEventListener("click",function(e){
+  if(e.target.id==="retryBtn") refreshLive();
+  else if(e.target.id==="showNewBtn"){ state.seenNewOnly=!state.seenNewOnly; resetShown(); render(); }
+  else if(e.target.id==="markSeenBtn"){ persistSeen(state.dataset); toast("All current guidelines marked as seen."); render(); }
+});
 
 $("filtersBtn").addEventListener("click",function(){
   var panel=$("filterPanel"), open=!panel.classList.contains("open");
@@ -2412,6 +2550,19 @@ $("exportBtn").addEventListener("click",function(e){
   var menu=$("exportMenu"), open=!menu.classList.contains("open");
   menu.classList.toggle("open",open);
   this.setAttribute("aria-expanded",String(open));
+  if(open){
+    var first=menu.querySelector("button:not(:disabled)");
+    if(first) first.focus();
+  }
+});
+$("exportMenu").addEventListener("keydown",function(e){
+  var items=Array.prototype.slice.call(this.querySelectorAll("button:not(:disabled)"));
+  if(!items.length) return;
+  var idx=items.indexOf(document.activeElement);
+  if(e.key==="ArrowDown"){ e.preventDefault(); items[(idx+1)%items.length].focus(); }
+  else if(e.key==="ArrowUp"){ e.preventDefault(); items[(idx-1+items.length)%items.length].focus(); }
+  else if(e.key==="Home"){ e.preventDefault(); items[0].focus(); }
+  else if(e.key==="End"){ e.preventDefault(); items[items.length-1].focus(); }
 });
 document.addEventListener("click",function(e){
   if(!$("exportMenu").contains(e.target)) closeExport();
@@ -2455,7 +2606,7 @@ $("latestGrid").addEventListener("click",function(e){
   }
 });
 function itemById(id){
-  return state.dataset.filter(function(it){ return itemId(it)===id; })[0];
+  return (state._byId && state._byId[id]) || state.dataset.filter(function(it){ return itemId(it)===id; })[0];
 }
 function copyText(text, msg){
   function done(){ toast(msg); }
@@ -2547,6 +2698,7 @@ backTopBtn.addEventListener("click",function(){
 loadCache();
 readHashState();
 rebuildDataset();
+if(!seenBaseline) persistSeen(state.dataset);
 renderDirectory();
 render();
 refreshLive();
