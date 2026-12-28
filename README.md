@@ -13,7 +13,10 @@ APASL, WGO, EUREOS and others).
   (plus NASPGHAN and INASL directly from their own society sites, the two
   societies whose APIs allow browser fetch), caches the last live data in
   the browser, and then runs topic search, time window, society/type
-  filters and sorting locally with zero refetching.
+  filters and sorting locally with zero refetching. Fetching runs four
+  societies at a time with one 1,000-record page per society (25 Europe
+  PMC requests total) and merges each society in as it arrives; the
+  embedded snapshot / cached set is on screen instantly meanwhile.
 - If live fetching is blocked (offline, in-app browser, API down), it
   falls back to an embedded snapshot: 1,950 documents (1,242 Europe
   PMC-indexed, refreshed 28 Dec 2026, + 708 society-site-only from the

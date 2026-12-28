@@ -1267,8 +1267,9 @@ var SOCIETY_LIVE_SOURCES = {
    The previous version refetched Europe PMC on every topic and window
    change — 25 societies × pagination, over and over — until Europe PMC
    throttled the address outright. This version fetches the whole
-   all-years set once on open (three societies at a time, polite
-   backoff, a circuit breaker when nothing is answering), caches the
+   all-years set once on open (four societies at a time, one
+   1,000-record page each, polite backoff, a circuit breaker when
+   nothing is answering; each society merges in as it arrives), caches the
    last live data this browser saw, and runs search, windows, filters
    and sort instantly on the merged set already in memory.
    ===================================================================== */
@@ -1285,7 +1286,7 @@ function fmtStamp(d){
   return d.toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})+", "+fmtTime(d);
 }
 
-var BATCH=100, PAGE_SIZE=100, RECORD_CAP=1200, CONCURRENCY=3;
+var BATCH=100, PAGE_SIZE=1000, RECORD_CAP=1200, CONCURRENCY=4;
 var TYPE_GROUPS=[
   {id:"all",      label:"All types",            types:null},
   {id:"guideline",label:"Guidelines",           types:["Guideline"]},
@@ -1614,7 +1615,7 @@ function saveCache(){
 function fetchJsonRetry(url, delays, parse, retryAll){
   var attempt=function(n){
     var ctrl=("AbortController" in window) ? new AbortController() : null;
-    var timer=setTimeout(function(){ if(ctrl) ctrl.abort(); }, 18000);
+    var timer=setTimeout(function(){ if(ctrl) ctrl.abort(); }, 30000);
     var retryAfter=0;
     return fetch(url,{signal:ctrl?ctrl.signal:undefined, headers:{"Accept":"application/json"}})
       .then(function(r){
@@ -1651,7 +1652,7 @@ function fetchSocietyIndexed(soc){
       var next=data.nextCursorMark;
       if(!results.length || !next || next===cursor || raw.length>=hits || raw.length>=RECORD_CAP) return;
       cursor=next;
-      return sleep(250).then(step);
+      return step();
     });
   }
   return step().then(function(){
@@ -1685,9 +1686,9 @@ function refreshLive(){
   render();
 
   var sites=loadSocietySites();
-  var queue=SOCIETIES.slice(), successes={}, failures={};
-  function worker(startDelay){
-    return sleep(startDelay).then(function loop(){
+  var queue=SOCIETIES.slice(), successes={}, failures={}, lastMerge=0;
+  function worker(){
+    return (function loop(){
       /* Circuit breaker: six failures with nothing answering means
          Europe PMC is throttling or blocked here. Stop asking —
          the saved data is already on screen, correctly labelled. */
@@ -1697,6 +1698,15 @@ function refreshLive(){
       return fetchSocietyIndexed(soc).then(function(result){
         successes[soc.code]=result;
         state.fetchStatus[soc.code]={status:"live",error:""};
+        /* Progressive: this society's live records replace its
+           snapshot/cache slice immediately (throttled rebuild), so
+           the page is current for arrived societies while the rest
+           are still in flight. Failed/pending societies keep their
+           saved slice, labelled by the Updating pill. */
+        state.indexed[soc.code]={kind:"live",items:result.items,
+                                 fetchedAt:new Date().toISOString()};
+        var nowMs=Date.now();
+        if(nowMs-lastMerge>600){ lastMerge=nowMs; rebuildDataset(); render(); }
       }).catch(function(err){
         failures[soc.code]=(err&&err.name==="AbortError") ? "timed out"
                          : (err&&err.status) ? "Europe PMC returned "+err.status
@@ -1706,12 +1716,12 @@ function refreshLive(){
         state.progress.done++;
         renderStatus();
         if($("filterPanel").classList.contains("open")) renderFilters();
-        return sleep(300).then(loop);
+        return loop();
       });
-    });
+    })();
   }
   var workers=[];
-  for(var i=0;i<CONCURRENCY;i++) workers.push(worker(i*500));
+  for(var i=0;i<CONCURRENCY;i++) workers.push(worker());
   return Promise.all(workers.concat([sites])).then(function(){
     var skipped=queue.map(function(s){ return s.code; });
     skipped.forEach(function(code){
