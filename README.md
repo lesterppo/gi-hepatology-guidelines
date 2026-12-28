@@ -10,8 +10,9 @@ APASL, WGO, EUREOS and others).
 
 - One self-contained `index.html` — no backend, no build step, no accounts.
 - On open it fetches the all-years guideline set once from Europe PMC
-  (plus NASPGHAN and INASL directly from their own society sites, the two
-  societies whose APIs allow browser fetch), caches the last live data in
+  (plus NASPGHAN, INASL and AGA directly from their own society sites —
+  AGA's WordPress clinical-guidance index supplements the snapshot and
+  cannot replace it), caches the last live data in
   the browser, and then runs topic search, time window, society/type
   filters and sorting locally with zero refetching. Fetching runs four
   societies at a time with one 1,000-record page per society (25 Europe
@@ -35,7 +36,12 @@ APASL, WGO, EUREOS and others).
   and non-guideline documents (news, strategy, policy…) rank below
   guidelines. Cards badge legitimate full-text routes where known:
   PMC full text, society-hosted PDF, society listing, DOI.
-- Exports: copy citations, CSV and BibTeX of the full filtered set.
+- Per card: Save (bookmarks kept on this device only), Copy citation and
+  Share. A "Saved" toggle and a "Free full text only" filter sit with the
+  other filters; the current view is encoded in the URL hash, so a search
+  can be shared as a link (Export → Copy link to this view).
+- Exports: copy citations, CSV, BibTeX and RIS (EndNote/Zotero) of the
+  full filtered set.
 
 ## Data sources
 
