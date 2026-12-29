@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
+<script>try{var t=localStorage.getItem("gi-hepatology-theme-v1");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
 <title>Gastroenterology and Hepatology Guidelines — Europe PMC plus the societies' own listings</title>
 <meta name="description" content="A standalone page that fetches every indexed guideline, practice guidance and consensus document from 25 gastroenterology and hepatology societies, all years — Europe PMC live, plus the societies' own guideline listings (NASPGHAN and INASL live, the rest as a dated snapshot). Search and filters run instantly on the loaded set." />
 <style>
@@ -282,8 +283,10 @@
     .filter-panel{padding:14px 14px 8px;max-height:calc(100dvh - 180px)}
     details.panel{padding:4px 14px 8px}
     li.card{padding:13px 14px 11px;scroll-margin-top:160px}
-    .control-row{flex-wrap:wrap;gap:6px}
-    .control-row select{flex:1 1 calc(50% - 3px);min-width:0;font-size:13.5px;padding:8px 6px;min-height:44px}
+    .control-row{flex-wrap:nowrap;gap:6px;overflow-x:auto;scrollbar-width:none;
+      -webkit-overflow-scrolling:touch;padding-bottom:2px}
+    .control-row::-webkit-scrollbar{display:none}
+    .control-row select{flex:0 0 128px;min-width:0;font-size:13.5px;padding:8px 6px;min-height:44px}
     .control-row .btn{padding:8px 10px;font-size:13px;white-space:nowrap;min-height:44px}
     .actions a,.actions button,.chip,.type-pills button,.segmented button{min-height:44px}
     .clear-btn{width:40px;height:40px;min-height:40px}
@@ -296,7 +299,7 @@
   html[data-theme="light"]{
     color-scheme: light;
     --bg:#eef2f4; --surface:#ffffff; --surface-2:#e7edf0;
-    --ink:#14212b; --ink-2:#3e4f5b; --muted:#667985;
+    --ink:#14212b; --ink-2:#3e4f5b; --muted:#4f6270;
     --line:#d5dfe4; --line-strong:#b3c3cc;
     --accent:#0c5a66; --accent-ink:#ffffff; --accent-soft:#ddebee;
     --new-bg:#8a3b06; --new-ink:#fff7ed;
@@ -469,14 +472,14 @@
         <h3><i class="st live"></i>Europe PMC, live</h3>
         <p>On open — and only then, or when you press Refresh — the page queries the
           <a href="https://europepmc.org/RestfulWebService" target="_blank" rel="noopener">Europe PMC REST API</a>
-          once for the whole set: all years, every page of results, 25 societies, three at a time with polite
+          once for the whole set: all years, every page of results, 25 societies, four at a time with polite
           retries. Search, windows and filters then run instantly on what's already loaded, so exploring the
           list never hammers the API again. A precision filter drops secondary literature — comparisons,
           editorials, letters, corrections, summaries of guidelines — and joint guidelines merge into one card.</p>
       </div>
       <div class="layer">
         <h3><i class="st cache"></i>The societies' own listings</h3>
-        <p>NASPGHAN and INASL are fetched live from their websites, because their APIs allow it. The other
+        <p>NASPGHAN, INASL and AGA's clinical-guidance index are fetched live from their websites, because their APIs allow it. The other
           listings were captured on <b>21 December 2026</b> and built in — most society sites send no CORS
           header, and no server-free trick gets around that. This layer brings the web-only position statements,
           patient guidelines, toolkits and guidelines still in progress. Listings that match an indexed record
@@ -1378,17 +1381,23 @@ Object.keys(SOCIETY_LIVE_SOURCES).forEach(function(code){
 
 /* ---------------- bookmarks: saved on this device only ------------- */
 var BOOKMARK_KEY="gi-hepatology-bookmarks-v1", bookmarks={};
-try{ (JSON.parse(window.localStorage.getItem(BOOKMARK_KEY)||"[]")||[]).forEach(function(k){ bookmarks[k]=1; }); }catch(e){}
+try{ var _bm=JSON.parse(window.localStorage.getItem(BOOKMARK_KEY)||"[]"); if(Array.isArray(_bm)) _bm.forEach(function(k){ if(typeof k==="string" && k) bookmarks[k]=1; }); }catch(e){}
 function stableKey(it){
   return it.doi ? "doi:"+String(it.doi).toLowerCase()
        : it.pmid ? "pmid:"+it.pmid
-       : "t:"+titleKey(it.title);
+       : "t:"+titleKey(it.title)+"|"+(it.type||"")+"|"+(it.year||"");
 }
-function isBookmarked(it){ return !!bookmarks[stableKey(it)]; }
+function legacyStableKey(it){
+  return (it.doi || it.pmid) ? stableKey(it) : "t:"+titleKey(it.title);
+}
+function isBookmarked(it){
+  return !!(bookmarks[stableKey(it)] || bookmarks[legacyStableKey(it)]);
+}
 function bookmarkCount(){ return Object.keys(bookmarks).length; }
 function toggleBookmark(it){
-  var k=stableKey(it);
-  if(bookmarks[k]) delete bookmarks[k]; else bookmarks[k]=1;
+  var k=stableKey(it), legacy=legacyStableKey(it);
+  if(bookmarks[k] || bookmarks[legacy]){ delete bookmarks[k]; delete bookmarks[legacy]; }
+  else bookmarks[k]=1;
   try{ window.localStorage.setItem(BOOKMARK_KEY, JSON.stringify(Object.keys(bookmarks))); }catch(e){}
   return !!bookmarks[k];
 }
@@ -1425,7 +1434,9 @@ function computeNewSince(items){
   var n=0;
   items.forEach(function(it){
     var k=stableKey(it);
-    if(!seenBaseline[k]){ newSinceKeys[k]=1; n++; }
+    if(!seenBaseline[k] && !seenBaseline[legacyStableKey(it)] && !newSinceKeys[k]){
+      newSinceKeys[k]=1; n++;
+    }
   });
   return n;
 }
@@ -1544,6 +1555,8 @@ function canonSearch(x){
     .replace(/haem/g,"hem").replace(/tumour/g,"tumor")
     .replace(/diarrhoea/g,"diarrhea")
     .replace(/non[\s-]*alcoholic/g,"nonalcoholic")
+    .replace(/([a-z])\.+/g,"$1 ")
+    .replace(/[,;:!?()\[\]{}<>"]/g," ")
     .replace(/[-/]+/g," ").replace(/\s+/g," ");
 }
 var ALIAS_GROUPS=[
@@ -1555,7 +1568,8 @@ var ALIAS_GROUPS=[
    "metabolic dysfunction associated steatohepatitis","nonalcoholic fatty liver disease",
    "nonalcoholic steatohepatitis","steatotic liver disease"],
   ["gastroesophageal reflux disease","gastroesophageal reflux","gerd","gord"],
-  ["clostridioides difficile","clostridium difficile","c difficile","cdi"],
+  ["clostridioides difficile","clostridium difficile","c difficile","c diff","cdi"],
+  ["helicobacter pylori","h pylori"],
   ["primary sclerosing cholangitis","psc"],
   ["primary biliary cholangitis","primary biliary cirrhosis","pbc"],
   ["autoimmune hepatitis","aih"],
@@ -1758,8 +1772,11 @@ function loadCache(){
   Object.keys(c.sites||{}).forEach(function(code){
     var entry=c.sites[code];
     if(state.socLive[code] && entry && Array.isArray(entry.items) && entry.items.length){
-      state.socLive[code]={status:"idle",items:entry.items,kind:"cache",at:entry.fetchedAt||c.savedAt,error:""};
-      used++;
+      var cleanSites=entry.items.filter(function(it){ return it && typeof it.t==="string" && it.t.trim(); });
+      if(cleanSites.length===entry.items.length){
+        state.socLive[code]={status:"idle",items:cleanSites,kind:"cache",at:entry.fetchedAt||c.savedAt,error:""};
+        used++;
+      }
     }
   });
   if(!used) return false;
@@ -1825,7 +1842,8 @@ function fetchJsonRetry(url, delays, parse, retryAll){
         clearTimeout(timer);
         var retryable = retryAll || !err.status || [429,502,503,504].indexOf(err.status)>=0;
         if(retryable && n<delays.length){
-          return sleep(Math.max(delays[n],retryAfter)).then(function(){ return attempt(n+1); });
+          var wait=err.status ? delays[n] : Math.min(delays[n], n===0?500:1500);
+          return sleep(Math.max(wait,retryAfter)).then(function(){ return attempt(n+1); });
         }
         throw err;
       });
@@ -1940,7 +1958,8 @@ function refreshLive(){
       : SOCIETIES.some(function(s){ return state.indexed[s.code].kind==="cache"; }) ? "cache"
       : "snapshot";
     rebuildDataset();
-    if(seenFirstVisit) persistSeen(state.dataset);
+    if(seenFirstVisit && (Object.keys(successes).length || siteLiveCodes().length))
+      persistSeen(state.dataset);
     if(Object.keys(successes).length || siteLiveCodes().length) saveCache();
     render();
   });
@@ -2091,6 +2110,14 @@ function chipStatus(code){
   return {cls:"", note:"Snapshot of "+SNAPSHOT_LABEL+"."};
 }
 function renderFilters(compiled){
+  var panel=$("filterPanel"), focusSel=null, active=document.activeElement;
+  if(active && panel.contains(active)){
+    if(active.getAttribute("data-code")) focusSel='[data-code="'+active.getAttribute("data-code")+'"]';
+    else if(active.getAttribute("data-type")) focusSel='[data-type="'+active.getAttribute("data-type")+'"]';
+    else if(active.getAttribute("data-group")) focusSel='[data-group="'+active.getAttribute("data-group").replace(/"/g,'\\"')+'"]';
+    else if(active.getAttribute("data-source")) focusSel='[data-source="'+active.getAttribute("data-source")+'"]';
+    else if(active.id) focusSel="#"+active.id;
+  }
   Array.prototype.forEach.call($("sourceSeg").querySelectorAll("button"),function(b){
     b.setAttribute("aria-pressed", b.getAttribute("data-source")===state.source ? "true":"false");
   });
@@ -2099,7 +2126,7 @@ function renderFilters(compiled){
   }).join("");
   $("socSelectedNote").textContent="— "+selectedCount()+" of "+SOCIETIES.length+" shown";
 
-  var panel=$("filterPanel"), scroll=panel.scrollTop;
+  var scroll=panel.scrollTop;
   var base=filtered({ignoreSocieties:true, compiledTopic:compiled}), c=countsOf(base);
   var groupNames=[];
   SOCIETIES.forEach(function(s){ if(groupNames.indexOf(s.group)<0) groupNames.push(s.group); });
@@ -2129,6 +2156,10 @@ function renderFilters(compiled){
         '</div><div class="group-chips">'+mine.map(chipHtml).join("")+"</div></div>";
     }).join("")+"</div>";
   panel.scrollTop=scroll;
+  if(focusSel){
+    var nextFocus=panel.querySelector(focusSel);
+    if(nextFocus) nextFocus.focus({preventScroll:true});
+  }
 }
 
 /* ---------------- latest, cards, list ---------------- */
@@ -2286,16 +2317,24 @@ function renderDirectory(){
       }).join("")+"</div></div>";
   }).join("");
 }
+var _latestDirty=true;
 function render(){
   writeHashState();
   var compiled=state.topic ? compileTopic(state.topic) : null;
   renderHeader();
   renderToolbar();
-  renderFilters(compiled);
+  if($("filterPanel").classList.contains("open")) renderFilters(compiled);
   renderNotice();
-  renderLatest(compiled);
+  if($("latestPanel").open){ renderLatest(compiled); _latestDirty=false; }
+  else { _latestDirty=true;
+    $("latestSub").textContent=state.topic||state.years!=="all"
+      ? "within your current search and window — tap one to jump to it"
+      : SOCIETIES.length+" societies — tap one to jump to its full entry"; }
   renderList(visibleItems(compiled));
 }
+$("latestPanel").addEventListener("toggle",function(){
+  if(this.open && _latestDirty){ renderLatest(state.topic?compileTopic(state.topic):null); _latestDirty=false; }
+});
 
 /* ---------------- exports: always the full filtered set -------------- */
 var toastTimer=null;
@@ -2312,7 +2351,7 @@ function download(name, text, mime){
 }
 function exportName(ext){
   var d=new Date(), p=function(n){ return String(n).padStart(2,"0"); };
-  return "gi-hepatology-guidelines"+(state.topic?"-"+state.topic.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,""):"")+
+  return "gi-hepatology-guidelines"+(state.topic?"-"+state.topic.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,""):"")+
     "-"+d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+"."+ext;
 }
 $("copyBtn").addEventListener("click",function(){
@@ -2345,55 +2384,73 @@ $("csvBtn").addEventListener("click",function(){
       safeUrl(it.officialUrl)||((it.officialLinks||[]).map(function(l){ return l.code+": "+safeUrl(l.url); }).join(" ")),
       it.note||""].map(q).join(","));
   });
-  download(exportName("csv"), rows.join("\r\n")+"\r\n", "text/csv");
+  download(exportName("csv"), "\ufeff"+rows.join("\r\n")+"\r\n", "text/csv");
   toast("CSV downloaded — "+num(rows.length-1)+" rows.");
   closeExport();
 });
 $("bibBtn").addEventListener("click",function(){
   var b=function(v){ return String(v||"").replace(/[{}]/g,"")
-    .replace(/\\/g,"\\textbackslash{}").replace(/([&%$#_])/g,"\\$1"); };
-  var out=visibleItems().map(function(it,i){
+    .replace(/\\/g,"\\textbackslash{}").replace(/([&%$#_])/g,"\\$1")
+    .replace(/\^/g,"\\textasciicircum{}").replace(/~/g,"\\textasciitilde{}"); };
+  var items=visibleItems();
+  var authorField=function(it){
+    return it.authors.map(function(a){
+      return (/ and /i.test(a) &&
+        /(society|association|college|organi[sz]ation|committee|federation|institute|task force|consensus)/i.test(a))
+        ? "{"+b(a)+"}" : b(a);
+    }).join(" and ");
+  };
+  var out=items.map(function(it,i){
     var f=[["title",it.title],
-           ["author",it.authors.join(" and ")],
+           ["author",authorField(it)],
            ["journal",it.journal],["year",it.year],
            ["volume",it.volume],["number",it.issue],["pages",it.pages],
            ["doi",it.doi],["pmid",it.pmid],["pmcid",it.pmcid],
            ["url",it.societyOnly?(safeUrl(it.officialUrl)||""):doiUrl(it.doi)],
            ["note",it.societies.join("/")+" "+it.type+(it.societyOnly
-              ? ", "+(it.year?"listed as "+it.year:"year not stated in the listing")+", "+(it.societyLive?"fetched live from the society website":"society website snapshot of "+SOCIETY_SNAPSHOT_LABEL)+((it.note||"")?"; "+it.note:"")
+              ? ", "+(it.year?"listed as "+it.year:"year not stated in the listing")+", "+(it.societyLive?"fetched live from the society website":it.societyCached?"from this browser's cache of the society website":"society website snapshot of "+SOCIETY_SNAPSHOT_LABEL)+((it.note||"")?"; "+it.note:"")
               : ", first published "+it.date+(it.absTrunc?"; abstract shortened in the saved data":"")+
                 ((it.officialLinks||[]).length?"; also listed by "+it.officialLinks.map(function(l){ return l.code+" ("+safeUrl(l.url)+")"; }).join(", "):""))],
            ["abstract",it.abstract]];
     return (it.societyOnly?"@misc{":"@article{")+bibKey(it,i)+",\n"+
-      f.filter(function(x){ return x[1]; }).map(function(x){ return "  "+x[0]+" = {"+b(x[1])+"}"; }).join(",\n")+"\n}";
+      f.filter(function(x){ return x[1]; }).map(function(x){
+        return "  "+x[0]+" = {"+(x[0]==="author" ? x[1] : b(x[1]))+"}";
+      }).join(",\n")+"\n}";
   }).join("\n\n");
   download(exportName("bib"), out+"\n", "application/x-bibtex");
-  toast("BibTeX downloaded.");
+  toast("BibTeX downloaded — "+num(items.length)+(items.length===1?" entry.":" entries."));
   closeExport();
 });
 
 $("risBtn").addEventListener("click",function(){
   var risClean=function(v){ return String(v||"").replace(/[\r\n]+/g," ").trim(); };
-  var out=visibleItems().map(function(it){
+  var items=visibleItems();
+  var out=items.map(function(it){
     var lines=["TY  - "+(it.societyOnly?"GEN":"JOUR"),"TI  - "+risClean(it.title)];
     it.authors.forEach(function(a){ lines.push("AU  - "+risClean(a)); });
     if(it.journal) lines.push("JO  - "+risClean(it.journal));
     if(it.year) lines.push("PY  - "+it.year);
     if(it.volume) lines.push("VL  - "+it.volume);
     if(it.issue) lines.push("IS  - "+it.issue);
-    if(it.pages) lines.push("SP  - "+it.pages);
+    if(it.pages){
+      var pm=/^([^\s–-]+)\s*[–-]\s*([^\s–-]+)$/.exec(risClean(it.pages));
+      if(pm){ lines.push("SP  - "+pm[1]); lines.push("EP  - "+pm[2]); }
+      else lines.push("SP  - "+risClean(it.pages));
+    }
     if(it.doi) lines.push("DO  - "+it.doi);
     var url=doiUrl(it.doi)||safeUrl(it.officialUrl)||
       (it.pmid?"https://pubmed.ncbi.nlm.nih.gov/"+encodeURIComponent(it.pmid)+"/":"");
     if(url) lines.push("UR  - "+url);
     if(it.abstract) lines.push("AB  - "+it.abstract.replace(/\s+/g," "));
-    lines.push("N1  - "+it.societies.join("/")+" "+it.type+
-      (it.pmid?"; PMID: "+it.pmid:"")+(it.pmcid?"; PMCID: "+it.pmcid:""));
+    lines.push("N1  - "+risClean(it.societies.join("/")+" "+it.type+
+      (it.societyOnly?", "+(it.societyLive?"society site (live)":it.societyCached?"society site (cached)":"society site snapshot "+SOCIETY_SNAPSHOT_LABEL):"")+
+      (it.pmid?"; PMID: "+it.pmid:"")+(it.pmcid?"; PMCID: "+it.pmcid:"")+
+      (it.note?"; "+it.note:"")));
     lines.push("ER  - ");
     return lines.join("\r\n");
   }).join("\r\n");
   download(exportName("ris"), out+"\r\n", "application/x-research-info-systems");
-  toast("RIS downloaded — import into EndNote, Zotero or Mendeley.");
+  toast("RIS downloaded — "+num(items.length)+(items.length===1?" entry":" entries")+" — import into EndNote, Zotero or Mendeley.");
   closeExport();
 });
 $("linkBtn").addEventListener("click",function(){
@@ -2415,12 +2472,20 @@ function writeHashState(){
       .map(function(s){ return encodeURIComponent(s.code); }).join(","));
   if(state.savedOnly) p.push("saved=1");
   if(state.freeOnly) p.push("ft=1");
+  if(state.seenNewOnly) p.push("new=1");
   var hash=p.length ? "#"+p.join("&") : "";
   if(location.hash!==hash){
     try{ history.replaceState(null,"",location.pathname+location.search+hash); }catch(e){}
   }
 }
-function readHashState(){
+function readHashState(reset){
+  if(reset){
+    state.topic=""; $("topic").value="";
+    state.years="all"; $("windowSel").value="all";
+    state.sort="new"; $("sortSel").value="new";
+    state.source="all"; state.type="all"; state.savedOnly=false; state.freeOnly=false; state.seenNewOnly=false;
+    SOCIETIES.forEach(function(s){ state.selected[s.code]=true; });
+  }
   var raw=(location.hash||"").replace(/^#/,"");
   if(!raw) return;
   var p={};
@@ -2443,7 +2508,16 @@ function readHashState(){
   }
   if(p.saved==="1") state.savedOnly=true;
   if(p.ft==="1") state.freeOnly=true;
+  if(p.new==="1") state.seenNewOnly=true;
 }
+window.addEventListener("hashchange",function(){
+  var raw=(location.hash||"").replace(/^#/,"");
+  if(raw && raw.indexOf("=")<0) return;   // in-page anchor (skip link), not view state
+  clearTimeout(searchTimer);
+  readHashState(true);
+  resetShown();
+  render();
+});
 
 /* ---------------- controls: local, instant, no network --------------- */
 function resetShown(){ state.shown=BATCH; }
@@ -2566,6 +2640,9 @@ $("exportMenu").addEventListener("keydown",function(e){
 });
 document.addEventListener("click",function(e){
   if(!$("exportMenu").contains(e.target)) closeExport();
+});
+$("exportMenu").parentNode.addEventListener("focusout",function(e){
+  if(e.relatedTarget && !this.contains(e.relatedTarget)) closeExport();
 });
 document.addEventListener("keydown",function(e){
   if(e.key==="Escape"){
@@ -2698,7 +2775,6 @@ backTopBtn.addEventListener("click",function(){
 loadCache();
 readHashState();
 rebuildDataset();
-if(!seenBaseline) persistSeen(state.dataset);
 renderDirectory();
 render();
 refreshLive();
